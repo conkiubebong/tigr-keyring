@@ -1,43 +1,70 @@
 # tigr-keyring
 
-Secure credential storage in the OS keystore (Windows Credential Manager, Linux secret-tool/file fallback).
+Store, retrieve and delete credentials in the OS keystore: Windows Credential Manager on Windows, secret-tool (libsecret) with a file fallback on Linux.
 
 ## Install
 
-```sh
+```
 daomai install tigr-keyring
 ```
 
-## Usage
+## Quick start
 
-### Windows
+```tigr
+import keyring_win    # Windows
+# import keyring_linux  # Linux
 
-```python
-from keyring_win import win_set, win_get, win_delete, win_exists
+# Store an API key
+ok = keyring_win.win_set("myapp", "api_key", "s3cr3t-token")
 
-win_set("my-app", "alice", "s3cr3t")   # True
-win_get("my-app", "alice")             # "s3cr3t"
-win_exists("my-app", "alice")          # True
-win_delete("my-app", "alice")          # True
+# Retrieve it later
+secret = keyring_win.win_get("myapp", "api_key")
+print(secret)  # "s3cr3t-token"
+
+# Check existence
+exists = keyring_win.win_exists("myapp", "api_key")
+
+# Remove it
+keyring_win.win_delete("myapp", "api_key")
 ```
 
-### Linux
+## API
 
-```python
-from keyring_linux import linux_set, linux_get, linux_delete, linux_exists
+### Windows (`keyring_win`)
 
-linux_set("my-app", "alice", "s3cr3t")
-linux_get("my-app", "alice")
-linux_exists("my-app", "alice")
-linux_delete("my-app", "alice")
-```
+### `win_set(service: str, user: str, secret: str) -> bool`
+Store a credential in Windows Credential Manager. Returns True on success.
 
-## Notes
+### `win_get(service: str, user: str) -> str`
+Read a credential from Windows Credential Manager. Returns "" when absent.
 
-- Windows: uses `CredWriteW`/`CredReadW`/`CredDeleteW`/`CredFree` from `advapi32.dll`.
-- Linux: uses `secret-tool` (GNOME Keyring / libsecret) when available; falls back to an encrypted file at `~/.local/share/tigr-keyring/`.
-- Secrets are stored as UTF-8 bytes.
+### `win_delete(service: str, user: str) -> bool`
+Delete a credential from Windows Credential Manager. Returns True on success.
 
-## Origin
+### `win_exists(service: str, user: str) -> bool`
+True when the credential exists in Windows Credential Manager.
 
-Modelled after [keyring-rs](https://github.com/hwchen/keyring-rs) (MIT / Apache-2.0).
+### Linux (`keyring_linux`)
+
+### `linux_set(service: str, user: str, secret: str) -> bool`
+Store a credential on Linux (secret-tool or file fallback at `~/.local/share/tigr-keyring/`).
+
+### `linux_get(service: str, user: str) -> str`
+Read a credential on Linux. Returns "" when absent.
+
+### `linux_delete(service: str, user: str) -> bool`
+Delete a credential on Linux.
+
+### `linux_exists(service: str, user: str) -> bool`
+True when the credential exists on Linux.
+
+## Platform support
+
+| Platform | Status |
+|----------|--------|
+| Windows x64 | ✅ |
+| Linux x64 | ✅ |
+| Android ARM64 | ❌ |
+
+## License
+MIT or Apache-2.0 — see LICENSE files.
