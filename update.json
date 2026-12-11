@@ -1,0 +1,10 @@
+{
+  "name": "tigr-keyring",
+  "description": "Secure credential storage in the OS keystore (Windows Credential Manager, Linux secret-tool/file fallback).",
+  "latest": "",
+  "versions": {},
+  "imports": [
+    "keyring"
+  ],
+  "verified_targets": []
+}
