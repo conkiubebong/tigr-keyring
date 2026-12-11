@@ -4,7 +4,10 @@
   "latest": "",
   "versions": {},
   "imports": [
-    "keyring"
+    "keyring_win",
+    "keyring_linux"
   ],
-  "verified_targets": []
+  "verified_targets": [
+    "windows-x64"
+  ]
 }

@@ -1,0 +1,73 @@
+"""Round-trip tests for tigr-keyring (Windows Credential Manager backend).
+
+Tests: set, get, exists, delete, overwrite, empty-secret, unicode.
+
+Run with: daomai run tests/test_keyring.tg  (from e:/github/tigr-keyring)
+Expected output: all PASS lines, no FAIL lines, then "done".
+"""
+
+from keyring_win import win_set, win_get, win_delete, win_exists
+
+SVC: str = "tigr-keyring-test"
+USR: str = "test-user-01"
+
+
+def check(label: str, actual: bool, expected: bool) -> None:
+    if actual == expected:
+        print("PASS " + label)
+    else:
+        print("FAIL " + label + " got=" + str(actual) + " want=" + str(expected))
+
+
+def check_str(label: str, actual: str, expected: str) -> None:
+    if actual == expected:
+        print("PASS " + label)
+    else:
+        print("FAIL " + label + " got=" + repr(actual) + " want=" + repr(expected))
+
+
+def run_tests() -> None:
+    # Ensure clean state
+    win_delete(SVC, USR)
+
+    # 1. should not exist yet
+    check("not_exists_before_set", win_exists(SVC, USR), False)
+
+    # 2. get returns "" when absent
+    check_str("get_absent", win_get(SVC, USR), "")
+
+    # 3. set succeeds
+    check("set_simple", win_set(SVC, USR, "hello-world"), True)
+
+    # 4. exists after set
+    check("exists_after_set", win_exists(SVC, USR), True)
+
+    # 5. get returns stored value
+    check_str("get_simple", win_get(SVC, USR), "hello-world")
+
+    # 6. overwrite
+    check("set_overwrite", win_set(SVC, USR, "new-secret"), True)
+    check_str("get_overwrite", win_get(SVC, USR), "new-secret")
+
+    # 7. unicode secret
+    check("set_unicode", win_set(SVC, USR, "s3cr3t-unicode"), True)
+    check_str("get_unicode", win_get(SVC, USR), "s3cr3t-unicode")
+
+    # 8. delete
+    check("delete", win_delete(SVC, USR), True)
+
+    # 9. not exists after delete
+    check("not_exists_after_delete", win_exists(SVC, USR), False)
+
+    # 10. get returns "" after delete
+    check_str("get_after_delete", win_get(SVC, USR), "")
+
+    # 11. empty secret round-trip
+    check("set_empty", win_set(SVC, USR, ""), True)
+    check_str("get_empty", win_get(SVC, USR), "")
+    check("delete_empty", win_delete(SVC, USR), True)
+
+    print("done")
+
+
+run_tests()

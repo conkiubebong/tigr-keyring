@@ -1,0 +1,388 @@
+"""Linux keyring backend for tigr-keyring.
+
+Tries secret-tool (libsecret D-Bus interface) first. Falls back to a
+per-user credential file at ~/.local/share/tigr-keyring/ with mode 0600
+when secret-tool is not found.
+
+secret-tool commands used:
+  store   --label "<service>/<user>" service <service> user <user>  (secret on stdin)
+  lookup  service <service> user <user>
+  clear   service <service> user <user>
+
+File fallback: one file per credential.
+Name: hex(hash(service + ":" + user)) + ".cred".
+Content: UTF-8 secret text. Permissions: 0600.
+"""
+
+import mem
+
+# ----------------------------------------------------------------- libc --
+
+@extern("C", lib="libc.so.6")
+def popen(command: int, mode: int) -> int:
+    pass
+
+@extern("C", lib="libc.so.6")
+def pclose(stream: int) -> i32:
+    pass
+
+@extern("C", lib="libc.so.6")
+def fread(buf: int, size: u64, count: u64, stream: int) -> u64:
+    pass
+
+@extern("C", lib="libc.so.6")
+def fwrite(buf: int, size: u64, count: u64, stream: int) -> u64:
+    pass
+
+@extern("C", lib="libc.so.6")
+def system(command: int) -> i32:
+    pass
+
+@extern("C", lib="libc.so.6")
+def getenv(name: int) -> int:
+    pass
+
+@extern("C", lib="libc.so.6")
+def access(path: int, mode: i32) -> i32:
+    pass
+
+@extern("C", lib="libc.so.6")
+def mkdir(path: int, mode: u32) -> i32:
+    pass
+
+@extern("C", lib="libc.so.6")
+def open(path: int, flags: i32, mode: u32) -> i32:
+    pass
+
+@extern("C", lib="libc.so.6")
+def close(fd: i32) -> i32:
+    pass
+
+@extern("C", lib="libc.so.6")
+def read(fd: i32, buf: int, n: int) -> int:
+    pass
+
+@extern("C", lib="libc.so.6")
+def write(fd: i32, buf: int, n: int) -> int:
+    pass
+
+@extern("C", lib="libc.so.6")
+def chmod(path: int, mode: u32) -> i32:
+    pass
+
+@extern("C", lib="libc.so.6")
+def unlink(path: int) -> i32:
+    pass
+
+
+O_RDONLY: int = 0
+O_WRONLY: int = 1
+O_CREAT: int = 64
+O_TRUNC: int = 512
+F_OK: int = 0
+X_OK: int = 1
+
+
+# ----------------------------------------------------------------- helpers --
+
+def _c_str(text: str) -> int:
+    """Allocate a NUL-terminated C string; caller must mem.free."""
+    encoded: list[u8] = text.encode_utf8z()
+    n: int = len(encoded)
+    block: int = mem.alloc(n + 1)
+    for i in range(n):
+        mem.write_u8(block + i, int(encoded[i]))
+    return block
+
+
+def _c_str_at(ptr: int) -> str:
+    """Read a NUL-terminated UTF-8 C string from a pointer; "" for null."""
+    if ptr == 0:
+        return ""
+    chars: list[str] = []
+    k: int = 0
+    while True:
+        b: int = mem.read_u8(ptr + k)
+        if b == 0:
+            break
+        chars.append(chr(b))
+        k += 1
+    return "".join(chars)
+
+
+def _bytes_to_str(data: list[int]) -> str:
+    """Decode UTF-8 bytes to str."""
+    if len(data) == 0:
+        return ""
+    # Append a NUL so decode_utf8 works correctly
+    raw: list[u8] = []
+    for b in data:
+        raw.append(u8(b))
+    raw.append(u8(0))
+    result: str = raw.decode_utf8()
+    # strip NUL terminator
+    if len(result) > 0 and result[len(result) - 1] == "\x00":
+        result = result[0:len(result) - 1]
+    return result
+
+
+def _str_to_bytes(text: str) -> list[int]:
+    """UTF-8 bytes of text without NUL."""
+    encoded: list[u8] = text.encode_utf8z()
+    out: list[int] = []
+    for i in range(len(encoded) - 1):
+        out.append(int(encoded[i]))
+    return out
+
+
+def _read_stream(stream: int) -> list[int]:
+    """Read all bytes from a popen stream."""
+    out: list[int] = []
+    buf: int = mem.alloc(4096)
+    while True:
+        got: int = int(fread(buf, u64(1), u64(4096), stream))
+        for i in range(got):
+            out.append(mem.read_u8(buf + i))
+        if got < 4096:
+            break
+    mem.free(buf)
+    return out
+
+
+def _sh_quote(value: str) -> str:
+    """Shell-safe single-quote a string: ' -> '\\''."""
+    result: str = "'"
+    for ch in value:
+        if ch == "'":
+            result = result + "'\\''"
+        else:
+            result = result + ch
+    result = result + "'"
+    return result
+
+
+def _probe_tool(name: str) -> bool:
+    """True when `which <name>` exits 0."""
+    cmd: str = "which " + name + " >/dev/null 2>&1"
+    c: int = _c_str(cmd)
+    code: int = int(system(c))
+    mem.free(c)
+    return code == 0
+
+
+# ------------------------------------------------------------------ popen utils --
+
+def _run_read(cmd: str) -> list[int]:
+    """Run cmd via popen and return stdout bytes."""
+    c: int = _c_str(cmd)
+    r: int = _c_str("r")
+    stream: int = popen(c, r)
+    mem.free(c)
+    mem.free(r)
+    if stream == 0:
+        return []
+    data: list[int] = _read_stream(stream)
+    pclose(stream)
+    return data
+
+
+def _run_write(cmd: str, data: list[int]) -> bool:
+    """Run cmd via popen('w') and feed data to its stdin."""
+    c: int = _c_str(cmd)
+    w: int = _c_str("w")
+    stream: int = popen(c, w)
+    mem.free(c)
+    mem.free(w)
+    if stream == 0:
+        return False
+    n: int = len(data)
+    if n > 0:
+        buf: int = mem.alloc(n)
+        for i in range(n):
+            mem.write_u8(buf + i, data[i])
+        fwrite(buf, u64(1), u64(n), stream)
+        mem.free(buf)
+    code: int = int(pclose(stream))
+    return code == 0
+
+
+# ------------------------------------------------------------------ file fallback --
+
+def _home_dir() -> str:
+    """Current user's home directory; /tmp as last resort."""
+    name: int = _c_str("HOME")
+    ptr: int = int(getenv(name))
+    mem.free(name)
+    return _c_str_at(ptr)
+
+
+def _keyring_dir() -> str:
+    home: str = _home_dir()
+    if home == "":
+        home = "/tmp"
+    return home + "/.local/share/tigr-keyring"
+
+
+def _simple_hash(text: str) -> str:
+    """32-hex-char hash for file naming (not cryptographic)."""
+    digits: str = "0123456789abcdef"
+    h1: int = 2166136261
+    for ch in text:
+        h1 = ((h1 ^ ord(ch)) * 16777619) & 4294967295
+    h2: int = h1 ^ 1234567891
+    for ch in text:
+        h2 = ((h2 ^ ord(ch)) * 16777619) & 4294967295
+    h3: int = h1 ^ h2
+    h4: int = (h1 + h2) & 4294967295
+    result: str = ""
+    temp: int = h1
+    for _ in range(8):
+        result = result + digits[temp & 15]
+        temp = temp >> 4
+    temp = h2
+    for _ in range(8):
+        result = result + digits[temp & 15]
+        temp = temp >> 4
+    temp = h3
+    for _ in range(8):
+        result = result + digits[temp & 15]
+        temp = temp >> 4
+    temp = h4
+    for _ in range(8):
+        result = result + digits[temp & 15]
+        temp = temp >> 4
+    return result
+
+
+def _cred_path(service: str, user: str) -> str:
+    return _keyring_dir() + "/" + _simple_hash(service + ":" + user) + ".cred"
+
+
+def _ensure_dir() -> None:
+    path: str = _keyring_dir()
+    # Create ~/.local/share/tigr-keyring with mode 0700
+    # Try to create parent dirs step by step
+    parts: list[str] = ["", ".local", "share", "tigr-keyring"]
+    base: str = _home_dir()
+    if base == "":
+        base = "/tmp"
+    cur: str = base
+    for part in parts:
+        if part == "":
+            continue
+        cur = cur + "/" + part
+        p: int = _c_str(cur)
+        mkdir(p, u32(448))  # 0700
+        mem.free(p)
+
+
+def _file_read(path: str) -> str:
+    """Read the credential file; "" when absent."""
+    p: int = _c_str(path)
+    fd: int = int(open(p, i32(O_RDONLY), u32(0)))
+    mem.free(p)
+    if fd < 0:
+        return ""
+    out: list[int] = []
+    buf: int = mem.alloc(4096)
+    while True:
+        n: int = int(read(i32(fd), buf, 4096))
+        if n <= 0:
+            break
+        for i in range(n):
+            out.append(mem.read_u8(buf + i))
+    mem.free(buf)
+    close(i32(fd))
+    return _bytes_to_str(out)
+
+
+def _file_write(path: str, secret: str) -> bool:
+    """Write secret to path with mode 0600."""
+    p: int = _c_str(path)
+    flags: int = O_WRONLY | O_CREAT | O_TRUNC
+    fd: int = int(open(p, i32(flags), u32(384)))  # 0600
+    if fd < 0:
+        mem.free(p)
+        return False
+    chmod(p, u32(384))  # enforce 0600
+    mem.free(p)
+    data: list[int] = _str_to_bytes(secret)
+    n: int = len(data)
+    written: int = 0
+    ok: bool = True
+    if n > 0:
+        buf: int = mem.alloc(n)
+        for i in range(n):
+            mem.write_u8(buf + i, data[i])
+        wrote: int = int(write(i32(fd), buf, n))
+        mem.free(buf)
+        if wrote != n:
+            ok = False
+    close(i32(fd))
+    return ok
+
+
+def _file_delete(path: str) -> bool:
+    p: int = _c_str(path)
+    ok: bool = int(unlink(p)) == 0
+    mem.free(p)
+    return ok
+
+
+def _file_exists(path: str) -> bool:
+    p: int = _c_str(path)
+    ok: bool = int(access(p, i32(F_OK))) == 0
+    mem.free(p)
+    return ok
+
+
+# ------------------------------------------------------------------ public Linux API --
+
+def linux_set(service: str, user: str, secret: str) -> bool:
+    """Store a credential on Linux (secret-tool or file fallback)."""
+    if _probe_tool("secret-tool"):
+        label: str = service + "/" + user
+        cmd: str = ("secret-tool store --label " + _sh_quote(label) +
+                    " service " + _sh_quote(service) +
+                    " user " + _sh_quote(user) +
+                    " 2>/dev/null")
+        return _run_write(cmd, _str_to_bytes(secret))
+    _ensure_dir()
+    return _file_write(_cred_path(service, user), secret)
+
+
+def linux_get(service: str, user: str) -> str:
+    """Read a credential on Linux (secret-tool or file fallback); "" when absent."""
+    if _probe_tool("secret-tool"):
+        cmd: str = ("secret-tool lookup" +
+                    " service " + _sh_quote(service) +
+                    " user " + _sh_quote(user) +
+                    " 2>/dev/null")
+        data: list[int] = _run_read(cmd)
+        result: str = _bytes_to_str(data)
+        # strip trailing newline added by secret-tool
+        while len(result) > 0 and (result[len(result) - 1] == "\n" or result[len(result) - 1] == "\r"):
+            result = result[0:len(result) - 1]
+        return result
+    return _file_read(_cred_path(service, user))
+
+
+def linux_delete(service: str, user: str) -> bool:
+    """Delete a credential on Linux (secret-tool or file fallback)."""
+    if _probe_tool("secret-tool"):
+        cmd: str = ("secret-tool clear" +
+                    " service " + _sh_quote(service) +
+                    " user " + _sh_quote(user) +
+                    " >/dev/null 2>&1")
+        c: int = _c_str(cmd)
+        system(c)
+        mem.free(c)
+        return True
+    return _file_delete(_cred_path(service, user))
+
+
+def linux_exists(service: str, user: str) -> bool:
+    """True when the credential exists on Linux."""
+    if _probe_tool("secret-tool"):
+        return linux_get(service, user) != ""
+    return _file_exists(_cred_path(service, user))

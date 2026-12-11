@@ -1,0 +1,169 @@
+"""Windows Credential Manager backend for tigr-keyring.
+
+Calls advapi32.dll: CredWriteW, CredReadW, CredDeleteW, CredFree.
+
+CREDENTIALW layout (64-bit Windows, offsets in bytes):
+  0  Flags          DWORD (u32)
+  4  Type           DWORD (u32)   CRED_TYPE_GENERIC = 1
+  8  TargetName     LPWSTR (int, pointer to UTF-16 string)
+ 16  Comment        LPWSTR (int, 0 = none)
+ 24  LastWritten    FILETIME (8 bytes, written by Windows)
+ 32  CredentialBlobSize  DWORD (u32)
+ 36  _padding       DWORD (u32) for 8-byte pointer alignment
+ 40  CredentialBlob LPBYTE (int, pointer to credential bytes)
+ 48  Persist        DWORD (u32)   CRED_PERSIST_LOCAL_MACHINE = 2
+ 52  AttributeCount DWORD (u32)   0
+ 56  Attributes     PCREDENTIAL_ATTRIBUTEW (int, 0)
+ 64  TargetAlias    LPWSTR (int, 0)
+ 72  UserName       LPWSTR (int, pointer to UTF-16 string)
+Total: 80 bytes
+"""
+
+import mem
+
+
+@extern("C", dll="advapi32.dll")
+def CredWriteW(cred: int, flags: u32) -> i32:
+    pass
+
+
+@extern("C", dll="advapi32.dll")
+def CredReadW(target: int, cred_type: u32, flags: u32, out_cred: int) -> i32:
+    pass
+
+
+@extern("C", dll="advapi32.dll")
+def CredDeleteW(target: int, cred_type: u32, flags: u32) -> i32:
+    pass
+
+
+@extern("C", dll="advapi32.dll")
+def CredFree(buffer: int) -> None:
+    pass
+
+
+CRED_TYPE_GENERIC: int = 1
+CRED_PERSIST_LOCAL_MACHINE: int = 2
+
+
+def _wide_block(text: str) -> int:
+    """NUL-terminated UTF-16LE string in a mem block; free with mem.free."""
+    units: list[u16] = text.encode_utf16z()
+    n: int = len(units)
+    block: int = mem.alloc(n * 2 + 2)
+    for i in range(n):
+        mem.write_u16(block + 2 * i, int(units[i]))
+    return block
+
+
+def _utf8_bytes(text: str) -> list[int]:
+    """UTF-8 bytes of text without NUL terminator."""
+    raw: list[u8] = text.encode_utf8z()
+    out: list[int] = []
+    for i in range(len(raw) - 1):
+        out.append(int(raw[i]))
+    return out
+
+
+def _make_cred(target_ptr: int, blob_ptr: int, blob_size: int, user_ptr: int) -> int:
+    """Allocate and fill a CREDENTIALW struct; free with mem.free."""
+    cred: int = mem.alloc(80)
+    mem.write_u32(cred + 0, 0)                            # Flags
+    mem.write_u32(cred + 4, CRED_TYPE_GENERIC)            # Type
+    mem.write_i64(cred + 8, target_ptr)                   # TargetName
+    mem.write_i64(cred + 16, 0)                           # Comment
+    # LastWritten at 24 — leave zeroed
+    mem.write_u32(cred + 32, blob_size)                   # CredentialBlobSize
+    mem.write_u32(cred + 36, 0)                           # padding
+    mem.write_i64(cred + 40, blob_ptr)                    # CredentialBlob
+    mem.write_u32(cred + 48, CRED_PERSIST_LOCAL_MACHINE)  # Persist
+    mem.write_u32(cred + 52, 0)                           # AttributeCount
+    mem.write_i64(cred + 56, 0)                           # Attributes
+    mem.write_i64(cred + 64, 0)                           # TargetAlias
+    mem.write_i64(cred + 72, user_ptr)                    # UserName
+    return cred
+
+
+def _target(service: str, user: str) -> str:
+    return service + ":" + user
+
+
+def win_set(service: str, user: str, secret: str) -> bool:
+    """Store a credential in Windows Credential Manager; True on success."""
+    target_ptr: int = _wide_block(_target(service, user))
+    user_ptr: int = _wide_block(user)
+    blob_bytes: list[int] = _utf8_bytes(secret)
+    blob_size: int = len(blob_bytes)
+    blob_ptr: int = 0
+    if blob_size > 0:
+        blob_ptr = mem.alloc(blob_size)
+        for i in range(blob_size):
+            mem.write_u8(blob_ptr + i, blob_bytes[i])
+    cred: int = _make_cred(target_ptr, blob_ptr, blob_size, user_ptr)
+    ok: bool = int(CredWriteW(cred, u32(0))) != 0
+    mem.free(cred)
+    if blob_ptr != 0:
+        mem.free(blob_ptr)
+    mem.free(user_ptr)
+    mem.free(target_ptr)
+    return ok
+
+
+def win_get(service: str, user: str) -> str:
+    """Read a credential from Windows Credential Manager; "" when absent."""
+    target_ptr: int = _wide_block(_target(service, user))
+    # CredReadW writes a pointer to an allocated CREDENTIALW into out_ptr_buf
+    out_ptr_buf: int = mem.alloc(8)
+    mem.write_i64(out_ptr_buf, 0)
+    ok: int = int(CredReadW(target_ptr, u32(CRED_TYPE_GENERIC), u32(0), out_ptr_buf))
+    mem.free(target_ptr)
+    if ok == 0:
+        mem.free(out_ptr_buf)
+        return ""
+    cred_ptr: int = mem.read_i64(out_ptr_buf)
+    mem.free(out_ptr_buf)
+    if cred_ptr == 0:
+        return ""
+    # Read blob size and blob pointer from the CREDENTIALW
+    blob_size: int = int(mem.read_u32(cred_ptr + 32))
+    blob_ptr: int = mem.read_i64(cred_ptr + 40)
+    result: str = ""
+    if blob_size > 0 and blob_ptr != 0:
+        # Decode UTF-8 bytes
+        raw: list[u8] = []
+        for i in range(blob_size):
+            raw.append(u8(mem.read_u8(blob_ptr + i)))
+        raw.append(u8(0))
+        decoded: str = raw.decode_utf8()
+        # strip the NUL terminator added for decode_utf8
+        if len(decoded) > 0 and decoded[len(decoded) - 1] == "\x00":
+            decoded = decoded[0:len(decoded) - 1]
+        result = decoded
+    CredFree(cred_ptr)
+    return result
+
+
+def win_delete(service: str, user: str) -> bool:
+    """Delete a credential from Windows Credential Manager; True on success."""
+    target_ptr: int = _wide_block(_target(service, user))
+    ok: bool = int(CredDeleteW(target_ptr, u32(CRED_TYPE_GENERIC), u32(0))) != 0
+    mem.free(target_ptr)
+    return ok
+
+
+def win_exists(service: str, user: str) -> bool:
+    """True when the credential exists in Windows Credential Manager."""
+    target_ptr: int = _wide_block(_target(service, user))
+    out_ptr_buf: int = mem.alloc(8)
+    mem.write_i64(out_ptr_buf, 0)
+    ok: int = int(CredReadW(target_ptr, u32(CRED_TYPE_GENERIC), u32(0), out_ptr_buf))
+    mem.free(target_ptr)
+    if ok == 0:
+        mem.free(out_ptr_buf)
+        return False
+    cred_ptr: int = mem.read_i64(out_ptr_buf)
+    mem.free(out_ptr_buf)
+    if cred_ptr != 0:
+        CredFree(cred_ptr)
+        return True
+    return False
