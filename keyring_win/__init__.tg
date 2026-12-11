@@ -1,0 +1,15 @@
+"""OS keystore credential storage — Windows Credential Manager backend.
+
+Usage (Windows x64):
+
+    import keyring_win
+
+    keyring_win.win_set("myapp", "alice", "s3cret")
+    secret = keyring_win.win_get("myapp", "alice")
+    exists = keyring_win.win_exists("myapp", "alice")
+    keyring_win.win_delete("myapp", "alice")
+
+For the Linux backend use `import keyring_linux`.
+"""
+
+from keyring_win.keyring_win import win_set, win_get, win_delete, win_exists
