@@ -1,0 +1,10 @@
+"""Credential storage in the OS keystore.
+
+The compiler cannot pick code by target, and both backends are platform-specific,
+so this package exports nothing. Import the backend for your platform:
+
+    from keyring_win import win_set, win_get, win_delete, win_exists
+    from keyring_linux import linux_set, linux_get, linux_delete, linux_exists
+
+keyring_linux does not compile with the current compiler; see docs/linux.md.
+"""

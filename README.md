@@ -1,6 +1,6 @@
 # tigr-keyring
 
-Store, retrieve and delete credentials in the OS keystore: Windows Credential Manager on Windows, secret-tool (libsecret) with a file fallback on Linux.
+Store, read and delete credentials in the operating system keystore. The Windows backend uses Windows Credential Manager. A Linux backend (`secret-tool`, with a plain-text file fallback) is in the source but **does not compile with the current compiler** ([details](keyring/docs/linux.md)).
 
 ## Install
 
@@ -8,63 +8,33 @@ Store, retrieve and delete credentials in the OS keystore: Windows Credential Ma
 daomai install tigr-keyring
 ```
 
-## Quick start
+Until a release is listed in `update.json`, clone the repository and pass it with `--path`:
 
-```tigr
-import keyring_win    # Windows
-# import keyring_linux  # Linux
-
-# Store an API key
-ok = keyring_win.win_set("myapp", "api_key", "s3cr3t-token")
-
-# Retrieve it later
-secret = keyring_win.win_get("myapp", "api_key")
-print(secret)  # "s3cr3t-token"
-
-# Check existence
-exists = keyring_win.win_exists("myapp", "api_key")
-
-# Remove it
-keyring_win.win_delete("myapp", "api_key")
+```
+daomai run --path <clone> app.tg
 ```
 
-## API
+## Example (Windows)
 
-### Windows (`keyring_win`)
+```tigr
+from keyring_win import win_set, win_get, win_delete
 
-### `win_set(service: str, user: str, secret: str) -> bool`
-Store a credential in Windows Credential Manager. Returns True on success.
+def main() -> None:
+    if win_set("myapp", "api_key", "s3cr3t-token"):
+        print(win_get("myapp", "api_key"))
+        win_delete("myapp", "api_key")
 
-### `win_get(service: str, user: str) -> str`
-Read a credential from Windows Credential Manager. Returns "" when absent.
+main()
+```
 
-### `win_delete(service: str, user: str) -> bool`
-Delete a credential from Windows Credential Manager. Returns True on success.
+## Imports
 
-### `win_exists(service: str, user: str) -> bool`
-True when the credential exists in Windows Credential Manager.
-
-### Linux (`keyring_linux`)
-
-### `linux_set(service: str, user: str, secret: str) -> bool`
-Store a credential on Linux (secret-tool or file fallback at `~/.local/share/tigr-keyring/`).
-
-### `linux_get(service: str, user: str) -> str`
-Read a credential on Linux. Returns "" when absent.
-
-### `linux_delete(service: str, user: str) -> bool`
-Delete a credential on Linux.
-
-### `linux_exists(service: str, user: str) -> bool`
-True when the credential exists on Linux.
-
-## Platform support
-
-| Platform | Status |
-|----------|--------|
-| Windows x64 | ✅ |
-| Linux x64 | ✅ |
-| Android ARM64 | ❌ |
+| Import | Platform | Contents |
+|---|---|---|
+| `keyring_win` | Windows x64 | `win_set`, `win_get`, `win_delete`, `win_exists`. [Docs](keyring/docs/windows.md) |
+| `keyring_linux` | Linux (does not compile) | `linux_set`, `linux_get`, `linux_delete`, `linux_exists`. [Docs](keyring/docs/linux.md) |
+| `keyring` | - | Main package: license and documentation, no functions. [Index](keyring/docs/README.md) |
 
 ## License
-MIT or Apache-2.0 — see LICENSE files.
+
+MIT or Apache-2.0: [LICENSE-MIT](keyring/LICENSE-MIT), [LICENSE-APACHE](keyring/LICENSE-APACHE).
