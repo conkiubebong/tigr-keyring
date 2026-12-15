@@ -34,7 +34,7 @@ Each call runs `which secret-tool`. If that succeeds, `secret-tool` (libsecret) 
 
 **The secret is stored unencrypted.** Only file permissions protect it.
 
-- Location: `$HOME/.local/share/tigr_keyring/`, or under `/tmp` if `HOME` is unset.
+- Location: `$HOME/.local/share/tigr-keyring/`, or under `/tmp` if `HOME` is unset.
 - One file per credential, mode `0600`. The module creates missing directories with mode `0700`; existing ones keep their mode.
 - The file name is a non-cryptographic hash of `service + ":" + user`, so `("a:b", "c")` and `("a", "b:c")` share a file.
 - `linux_delete` returns `False` if there was no file.

@@ -1,14 +1,14 @@
-"""Round-trip tests for tigr-keyring (Windows Credential Manager backend).
+"""Round-trip tests for tigr_keyring (Windows Credential Manager backend).
 
 Tests: set, get, exists, delete, overwrite, empty-secret, unicode.
 
-Run with: daomai run tests/test_keyring.tg  (from e:/github/tigr-keyring)
+Run with: daomai run tests/test_keyring.tg  (from e:/github/tigr_keyring)
 Expected output: all PASS lines, no FAIL lines, then "done".
 """
 
 from keyring_win import win_set, win_get, win_delete, win_exists
 
-SVC: str = "tigr-keyring-test"
+SVC: str = "tigr_keyring-test"
 USR: str = "test-user-01"
 
 

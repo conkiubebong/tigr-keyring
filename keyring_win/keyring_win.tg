@@ -1,4 +1,4 @@
-"""Windows Credential Manager backend for tigr-keyring.
+"""Windows Credential Manager backend for tigr_keyring.
 
 Calls advapi32.dll: CredWriteW, CredReadW, CredDeleteW, CredFree.
 

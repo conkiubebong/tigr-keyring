@@ -1,4 +1,4 @@
-"""Linux keyring backend for tigr-keyring.
+"""Linux keyring backend for tigr_keyring.
 
 Tries secret-tool (libsecret D-Bus interface) first. Falls back to a
 per-user credential file at ~/.local/share/tigr-keyring/ with mode 0600

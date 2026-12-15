@@ -1,6 +1,10 @@
 {
   "name": "tigr_keyring",
   "description": "Secure credential storage in the OS keystore (Windows Credential Manager, Linux secret-tool/file fallback).",
+  "summary": "Stores, reads and deletes credentials in the OS keystore: Windows Credential Manager and Linux secret-tool with file fallback.",
+  "domain": "security-auth",
+  "use_when": "Keep tokens or passwords in the system credential store instead of plain files.",
+  "keywords": ["keyring", "keychain", "credential manager", "secret-tool", "password store", "secrets", "credentials"],
   "latest": "v0.2.0",
   "versions": {
     "v0.2.0": {
