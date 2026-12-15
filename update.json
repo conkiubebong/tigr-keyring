@@ -4,12 +4,26 @@
   "summary": "Stores, reads and deletes credentials in the OS keystore: Windows Credential Manager and Linux secret-tool with file fallback.",
   "domain": "security-auth",
   "use_when": "Keep tokens or passwords in the system credential store instead of plain files.",
-  "keywords": ["keyring", "keychain", "credential manager", "secret-tool", "password store", "secrets", "credentials"],
-  "latest": "v0.2.0",
+  "keywords": [
+    "keyring",
+    "keychain",
+    "credential manager",
+    "secret-tool",
+    "password store",
+    "secrets",
+    "credentials"
+  ],
+  "latest": "v0.2.1",
   "versions": {
     "v0.2.0": {
       "url": "https://github.com/conkiubebong/tigr_keyring/releases/download/v0.2.0/tigr_keyring-v0.2.0.zip",
       "sha256": "7e6e8f3aeda07021f582acf72d21925f26110a424a48ccb2456a1a6818e3b105",
+      "date": "2026-12-15",
+      "dependencies": {}
+    },
+    "v0.2.1": {
+      "url": "https://github.com/conkiubebong/tigr_keyring/releases/download/v0.2.1/tigr_keyring-v0.2.1.zip",
+      "sha256": "905cdeaf8f5ea2e9c38d6c8a143f1b635899d762f5e26ed2b89365d1017b39c3",
       "date": "2026-12-15",
       "dependencies": {}
     }
