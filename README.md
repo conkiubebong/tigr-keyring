@@ -1,11 +1,11 @@
-# tigr-keyring
+# tigr_keyring
 
 Store, read and delete credentials in the operating system keystore. The Windows backend uses Windows Credential Manager. A Linux backend (`secret-tool`, with a plain-text file fallback) is in the source but **does not compile with the current compiler** ([details](keyring/docs/linux.md)).
 
 ## Install
 
 ```
-daomai install tigr-keyring
+daomai install tigr_keyring
 ```
 
 Until a release is listed in `update.json`, clone the repository and pass it with `--path`:

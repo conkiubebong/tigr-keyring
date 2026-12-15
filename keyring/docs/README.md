@@ -1,4 +1,4 @@
-# tigr-keyring documentation
+# tigr_keyring documentation
 
 A credential is a secret string identified by a `service` and a `user`. Each platform has its own import with its own four functions, because the compiler cannot pick code by target.
 

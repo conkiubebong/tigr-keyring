@@ -2,7 +2,7 @@
 
 ## Capabilities
 
-Distribution `tigr-keyring` has a main package and two platform-specific imports:
+Distribution `tigr_keyring` has a main package and two platform-specific imports:
 - `import keyring` — main package; exports nothing
 - `import keyring_win` — Windows Credential Manager backend
 - `import keyring_linux` — Linux secret-tool / file fallback backend (does not compile with DaoMai 0.2.7: `@extern` uses `lib=`)
