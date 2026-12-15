@@ -1,8 +1,15 @@
 {
   "name": "tigr_keyring",
   "description": "Secure credential storage in the OS keystore (Windows Credential Manager, Linux secret-tool/file fallback).",
-  "latest": "",
-  "versions": {},
+  "latest": "v0.2.0",
+  "versions": {
+    "v0.2.0": {
+      "url": "https://github.com/conkiubebong/tigr_keyring/releases/download/v0.2.0/tigr_keyring-v0.2.0.zip",
+      "sha256": "7e6e8f3aeda07021f582acf72d21925f26110a424a48ccb2456a1a6818e3b105",
+      "date": "2026-12-15",
+      "dependencies": {}
+    }
+  },
   "imports": [
     "keyring",
     "keyring_win",
